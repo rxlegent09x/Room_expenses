@@ -1,0 +1,69 @@
+<%- include('partials/header', { title: 'Balance' }) %>
+
+<section class="cards">
+  <div class="card"><span>Total in pool</span><strong><%= fmtMoney(totals.balance) %></strong></div>
+  <div class="card"><span>Total debits</span><strong><%= fmtMoney(totals.debits) %></strong></div>
+  <div class="card"><span>Total credits</span><strong><%= fmtMoney(totals.credits) %></strong></div>
+</section>
+
+<section class="panel">
+  <h2>Members</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Id</th><th>Name</th><th class="num">Balance ₹</th><th>Last updated</th><th class="num">Debits</th><th class="num">Credits</th><th>Remarks</th></tr></thead>
+    <tbody>
+    <% members.forEach(m => { %>
+      <tr>
+        <td><%= m.id %></td>
+        <td><strong><%= m.name %></strong></td>
+        <td class="num <%= m.balance < 0 ? 'neg' : '' %>"><%= fmtMoney(m.balance) %></td>
+        <td><%= fmtDate(m.lastUpdated) %></td>
+        <td class="num"><%= fmtMoney(m.debits) %></td>
+        <td class="num"><%= fmtMoney(m.credits) %></td>
+        <td>
+          <form method="post" action="/members/<%= m.id %>/remarks" class="inline">
+            <input name="remarks" value="<%= m.remarks %>" placeholder="note">
+            <button class="ghost">Save</button>
+          </form>
+        </td>
+      </tr>
+    <% }) %>
+    </tbody>
+    <tfoot><tr><td colspan="2">Total</td><td class="num"><%= fmtMoney(totals.balance) %></td><td></td><td class="num"><%= fmtMoney(totals.debits) %></td><td class="num"><%= fmtMoney(totals.credits) %></td><td></td></tr></tfoot>
+  </table>
+  </div>
+</section>
+
+<div class="grid2">
+  <section class="panel">
+    <h2>🏦 Mini bank</h2>
+    <form method="post" action="/bank/deposit" class="stack">
+      <label>Member
+        <select name="memberId" required><% members.forEach(m => { %><option value="<%= m.id %>"><%= m.name %></option><% }) %></select>
+      </label>
+      <label>Amount ₹ <input type="number" name="amount" step="0.01" min="0.01" required></label>
+      <label>Remarks <input name="remarks" placeholder="optional"></label>
+      <div class="row">
+        <button formaction="/bank/deposit" class="good">+ Deposit</button>
+        <button formaction="/bank/withdraw" class="warn">− Withdraw</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel">
+    <h2>Period</h2>
+    <form method="post" action="/period" class="stack">
+      <label>From <input type="date" name="from" value="<%= period.from || '' %>"></label>
+      <label>To <input type="date" name="to" value="<%= period.to || '' %>"></label>
+      <button>Update period</button>
+    </form>
+    <h2 class="mt">Add member</h2>
+    <form method="post" action="/members" class="stack">
+      <label>Name <input name="name" required></label>
+      <label>Opening deposit ₹ <input type="number" name="opening" step="0.01" min="0" value="0"></label>
+      <button>Add</button>
+    </form>
+  </section>
+</div>
+
+<%- include('partials/footer') %>

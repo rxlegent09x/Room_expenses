@@ -1,0 +1,33 @@
+<%- include('partials/header', { title: 'History' }) %>
+
+<section class="panel">
+  <h2>History</h2>
+  <form method="get" action="/history" class="row">
+    <select name="member" onchange="this.form.submit()">
+      <option value="">All members</option>
+      <% members.forEach(m => { %><option value="<%= m.id %>" <%= String(m.id) === String(selected) ? 'selected' : '' %>><%= m.name %></option><% }) %>
+    </select>
+    <noscript><button>Filter</button></noscript>
+  </form>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Date</th><th>Name</th><th>Type</th><th class="num">Debit</th><th class="num">Credit</th><th class="num">Balance</th><th>Remarks</th></tr></thead>
+    <tbody>
+    <% history.forEach(h => { %>
+      <tr>
+        <td><%= fmtDate(h.date) %></td>
+        <td><%= h.name %></td>
+        <td><span class="pill kind-<%= h.kind %>"><%= h.kind %></span></td>
+        <td class="num neg"><%= h.type === 'debit' ? fmtMoney(h.amount) : '' %></td>
+        <td class="num pos"><%= h.type === 'credit' ? fmtMoney(h.amount) : '' %></td>
+        <td class="num"><%= fmtMoney(h.balanceAfter) %></td>
+        <td><%= h.remarks %></td>
+      </tr>
+    <% }) %>
+    <% if (!history.length) { %><tr><td colspan="7" class="empty">No transactions yet</td></tr><% } %>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<%- include('partials/footer') %>

@@ -1,0 +1,55 @@
+<%- include('partials/header', { title: 'Item List' }) %>
+
+<section class="cards">
+  <div class="card"><span>Total spent</span><strong><%= fmtMoney(totalSpent) %></strong></div>
+  <div class="card"><span>Days paid</span><strong><%= paidDays %> / <%= items.length %></strong></div>
+  <div class="card"><span>Avg per paid day</span><strong><%= fmtMoney(paidDays ? totalSpent / paidDays : 0) %></strong></div>
+</section>
+
+<section class="panel">
+  <h2>Daily items</h2>
+  <div class="scroll">
+  <table class="items">
+    <thead><tr><th>Date</th><th class="num">Total</th><th class="num">Each</th><th>Contri</th><th>Items</th><th>Status</th></tr></thead>
+    <tbody>
+    <% items.forEach(i => { %>
+      <tr class="<%= i.date === today ? 'today' : '' %> <%= i.status === 'Paid' ? 'paid' : '' %>">
+        <td class="date"><%= fmtDate(i.date) %><% if (i.date === today) { %> <em>today</em><% } %></td>
+        <td class="num"><%= i.total ? fmtMoney(i.total) : '–' %></td>
+        <td class="num"><%= i.each ? fmtMoney(i.each) : '–' %></td>
+        <td><%= i.contri %></td>
+        <td><%= i.item %></td>
+        <td>
+          <% if (i.status === 'Paid') { %>
+            <span class="pill paid">Paid</span>
+            <form method="post" action="/items/<%= i.date %>/undo" class="inline" onsubmit="return confirm('Undo this day and refund everyone?')"><button class="ghost">Undo</button></form>
+          <% } else { %>
+            <details>
+              <summary class="pill todo">Not Yet · Add</summary>
+              <form method="post" action="/items/<%= i.date %>/expense" class="stack addform">
+                <label>Items <input name="item" placeholder="Rice, dal…" required></label>
+                <label>Total ₹ <input type="number" name="total" step="0.01" min="0.01" required></label>
+                <fieldset>
+                  <legend>Who contributes</legend>
+                  <% members.forEach(m => { %>
+                    <label class="chk"><input type="checkbox" name="contributors" value="<%= m.id %>" <%= (i.contributors || []).includes(m.id) ? 'checked' : '' %>> <%= m.name %></label>
+                  <% }) %>
+                </fieldset>
+                <button class="good">Save &amp; split</button>
+              </form>
+            </details>
+          <% } %>
+        </td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table>
+  </div>
+
+  <form method="post" action="/items/extend" class="row mt">
+    <input type="number" name="days" value="7" min="1" max="60" style="width:5rem">
+    <button class="ghost">Add more days</button>
+  </form>
+</section>
+
+<%- include('partials/footer') %>
