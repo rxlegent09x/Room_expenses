@@ -11,7 +11,7 @@
   <p class="hint">Each member's remaining balance is what they get back. Paying out records a withdrawal in History.</p>
   <div class="scroll">
   <table>
-    <thead><tr><th>Name</th><th class="num">Deposited</th><th class="num">Spent</th><th class="num">Gets back</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th class="num">Deposited</th><th class="num">Spent</th><th class="num">Gets back</th><th>Status</th></tr></thead>
     <tbody>
     <% members.forEach(m => { %>
       <tr>
@@ -22,8 +22,9 @@
           <%= m.balance < 0 ? 'owes ' + fmtMoney(-m.balance) : fmtMoney(m.balance) %>
         </td>
         <td>
-          <% if (m.balance > 0.005) { %>
+          <% if (m.balance > 0.005 && isAdmin) { %>
             <form method="post" action="/settlement/<%= m.id %>" onsubmit="return confirm('Pay out <%= fmtMoney(m.balance) %> to <%= m.name %>?')"><button class="good">Pay out</button></form>
+          <% } else if (m.balance > 0.005) { %><span class="pill todo">To pay</span>
           <% } else { %><span class="pill paid">Settled</span><% } %>
         </td>
       </tr>

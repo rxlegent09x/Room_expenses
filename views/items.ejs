@@ -8,11 +8,11 @@
 
 <section class="panel">
   <h2>Items by date</h2>
-  <p class="hint">One date can have many items. Each item has its own total and its own contributors, so every item is split separately. Use <b>+ item</b> to add another row on the same date.</p>
+  <p class="hint">One date can have many items. Each item has its own total and its own contributors, so every item is split separately. <% if (isAdmin) { %>Use <b>+ item</b> to add another row on the same date.<% } %></p>
   <div class="scroll">
   <table class="items">
     <thead><tr>
-      <th><input type="checkbox" title="Select all" onclick="document.querySelectorAll('.pick').forEach(c=>c.checked=this.checked)"></th>
+      <% if (isAdmin) { %><th><input type="checkbox" title="Select all" onclick="document.querySelectorAll('.pick').forEach(c=>c.checked=this.checked)"></th><% } %>
       <th>Date</th><th class="num">Total</th><th class="num">Each</th><th>Split between</th><th>Item</th><th>Status</th>
     </tr></thead>
     <tbody>
@@ -21,12 +21,14 @@
          const names = (i.contributors || []).map((id, k) => { const m = members.find(x => x.id === id); return m ? m.name : ((i.names && i.names[k]) || ('#' + id)) + ' (removed)'; });
     %>
       <tr class="<%= i.date === today ? 'today' : '' %> <%= i.status === 'Paid' ? 'paid' : '' %> <%= same ? 'samedate' : '' %>">
-        <td><input type="checkbox" class="pick" form="bulk" name="rows" value="<%= i._id %>"></td>
+        <% if (isAdmin) { %><td><input type="checkbox" class="pick" form="bulk" name="rows" value="<%= i._id %>"></td><% } %>
         <td class="date">
+          <% if (isAdmin) { %>
           <form method="post" action="/items/<%= i._id %>/date" class="inline">
             <input type="date" name="date" value="<%= i.date %>" required onchange="this.form.submit()">
             <noscript><button class="ghost">Save</button></noscript>
           </form>
+          <% } else { %><%= fmtDate(i.date) %><% } %>
           <% if (i.date === today && !same) { %><em>today</em><% } %>
         </td>
         <td class="num"><%= i.total ? fmtMoney(i.total) : '–' %></td>
@@ -38,7 +40,9 @@
         <td>
           <% if (i.status === 'Paid') { %>
             <span class="pill paid">Paid</span>
-            <form method="post" action="/items/<%= i._id %>/undo" class="inline" onsubmit="return confirm('Undo this item and refund everyone in it?')"><button class="ghost">Undo</button></form>
+            <% if (isAdmin) { %><form method="post" action="/items/<%= i._id %>/undo" class="inline" onsubmit="return confirm('Undo this item and refund everyone in it?')"><button class="ghost">Undo</button></form><% } %>
+          <% } else if (!isAdmin) { %>
+            <span class="pill todo">Not Yet</span>
           <% } else { %>
             <details>
               <summary class="pill todo">Not Yet · Add</summary>
@@ -55,7 +59,7 @@
               </form>
             </details>
           <% } %>
-          <form method="post" action="/items/<%= i._id %>/another" class="inline"><button class="ghost" title="Add another item on this date">+ item</button></form>
+          <% if (isAdmin) { %><form method="post" action="/items/<%= i._id %>/another" class="inline"><button class="ghost" title="Add another item on this date">+ item</button></form><% } %>
         </td>
       </tr>
     <% }) %>
@@ -63,6 +67,7 @@
   </table>
   </div>
 
+<% if (isAdmin) { %>
   <form id="bulk" method="post" class="bulkbar">
     <strong>Ticked rows:</strong>
     <input type="number" name="days" value="1" style="width:5rem" title="Days to shift (negative = earlier)">
@@ -80,6 +85,7 @@
     <button class="good">Add dates</button>
   </form>
   <p class="hint">If End date is filled it is used; otherwise Count. Dates that already have a row are skipped.</p>
+<% } %>
 </section>
 
 <%- include('partials/footer') %>

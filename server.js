@@ -1,5 +1,6 @@
 require('node:process');
 const path = require('path');
+const crypto = require('crypto');
 const express = require('express');
 const { MongoClient, ObjectId } = require('mongodb');
 
@@ -12,6 +13,68 @@ app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 app.use(express.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname, 'public')));
+
+// ---------- admin login (view-only for everyone else) ----------
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+const SESSION_SECRET = process.env.SESSION_SECRET || ADMIN_PASSWORD;
+if (!ADMIN_PASSWORD) console.warn('ADMIN_PASSWORD is not set: the site is view-only and nobody can log in.');
+app.set('trust proxy', 1);
+
+const sign = (v) => crypto.createHmac('sha256', SESSION_SECRET).update(v).digest('base64url');
+const makeToken = () => { const exp = String(Date.now() + 7 * 86400000); return `${exp}.${sign(exp)}`; };
+const sameStr = (a, b) => {
+  const x = crypto.createHash('sha256').update(String(a)).digest();
+  const y = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(x, y);
+};
+const validToken = (t) => {
+  if (!t) return false;
+  const [exp, sig] = t.split('.');
+  return !!exp && !!sig && sameStr(sig, sign(exp)) && Number(exp) > Date.now();
+};
+const readCookie = (req, name) => {
+  const hit = (req.headers.cookie || '').split(';').map((c) => c.trim()).find((c) => c.startsWith(name + '='));
+  return hit ? decodeURIComponent(hit.slice(name.length + 1)) : '';
+};
+const fails = new Map(); // ip -> { n, until }
+
+app.use((req, res, next) => {
+  res.locals.adminEnabled = !!ADMIN_PASSWORD;
+  res.locals.isAdmin = !!ADMIN_PASSWORD && validToken(readCookie(req, 'admin'));
+  next();
+});
+
+app.get('/login', (req, res) => {
+  if (res.locals.isAdmin) return res.redirect('/');
+  res.render('login', { page: 'login', title: 'Admin login', msg: req.query.msg, err: req.query.err });
+});
+
+app.post('/login', (req, res) => {
+  if (!ADMIN_PASSWORD) return res.redirect('/login?err=' + encodeURIComponent('Admin login is not set up on this server'));
+  const f = fails.get(req.ip) || { n: 0, until: 0 };
+  if (f.until > Date.now()) return res.redirect('/login?err=' + encodeURIComponent('Too many tries. Wait a few minutes.'));
+  if (!sameStr(req.body.password || '', ADMIN_PASSWORD)) {
+    f.n += 1;
+    if (f.n >= 5) { f.until = Date.now() + 10 * 60000; f.n = 0; }
+    fails.set(req.ip, f);
+    return res.redirect('/login?err=' + encodeURIComponent('Wrong password'));
+  }
+  fails.delete(req.ip);
+  res.cookie('admin', makeToken(), { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 7 * 86400000 });
+  res.redirect('/?msg=' + encodeURIComponent('Logged in as admin'));
+});
+
+app.post('/logout', (req, res) => {
+  res.clearCookie('admin');
+  res.redirect('/?msg=' + encodeURIComponent('Logged out. Now view only.'));
+});
+
+// Everything that changes data needs admin
+app.use((req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || res.locals.isAdmin) return next();
+  res.redirect('/login?err=' + encodeURIComponent('Admin login required to make changes'));
+});
+
 
 let db, members, items, history, meta;
 

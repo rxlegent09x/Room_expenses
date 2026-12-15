@@ -1,0 +1,17 @@
+<%- include('partials/header', { title: 'Admin login' }) %>
+
+<section class="panel loginbox">
+  <h2>🔒 Admin login</h2>
+  <p class="hint">Everyone can view the balances. Only the admin can add, edit or delete.</p>
+  <% if (!adminEnabled) { %>
+    <p class="flash bad">Admin login is not set up. Add an <b>ADMIN_PASSWORD</b> environment variable on the server.</p>
+  <% } else { %>
+  <form method="post" action="/login" class="stack">
+    <label>Password <input type="password" name="password" autocomplete="current-password" autofocus required></label>
+    <button>Log in</button>
+  </form>
+  <% } %>
+  <p class="hint mt"><a href="/">← Back to view only</a></p>
+</section>
+
+<%- include('partials/footer') %>

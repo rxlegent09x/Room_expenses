@@ -131,3 +131,13 @@ footer.foot { text-align: center; color: var(--muted); font-size: .8rem; padding
 @media (max-width: 600px) {
   .top h1 { font-size: 1.15rem; } .card strong { font-size: 1.3rem; } main { padding: 1rem .7rem 3rem; } .panel { padding: .9rem; }
 }
+
+/* auth */
+.brand .auth { margin-left: auto; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; justify-content: flex-end; }
+.badge { background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.3); padding: .25rem .7rem; border-radius: 99px; font-size: .78rem; font-weight: 600; }
+.btnlink { color: #fff; text-decoration: none; background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.35); padding: .35rem .8rem; border-radius: 10px; font-size: .85rem; font-weight: 600; }
+.btnlink:hover { background: rgba(255,255,255,.3); }
+button.ghost.light { color: #fff; border-color: rgba(255,255,255,.4); }
+button.ghost.light:hover { background: rgba(255,255,255,.18); }
+.loginbox { max-width: 380px; margin: 2rem auto; }
+.loginbox a { color: var(--accent); }

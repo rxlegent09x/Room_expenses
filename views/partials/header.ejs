@@ -13,6 +13,15 @@
   <div class="brand">
     <div class="logo">🏠</div>
     <div><h1>Room Expenses</h1><p>Split costs · Mini bank · Settle up</p></div>
+    <div class="auth">
+      <% if (isAdmin) { %>
+        <span class="badge">🛠 Admin</span>
+        <form method="post" action="/logout"><button class="ghost light">Logout</button></form>
+      <% } else { %>
+        <span class="badge">👀 View only</span>
+        <a class="btnlink" href="/login">🔒 Admin login</a>
+      <% } %>
+    </div>
   </div>
   <nav>
     <a href="/" class="<%= page === 'balance' ? 'on' : '' %>">💰 Balance</a>

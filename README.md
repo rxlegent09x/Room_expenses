@@ -24,3 +24,14 @@ Env vars: `MONGO_URI`, `DB_NAME`, `PORT`.
 ## Collections
 
 `members`, `items`, `history`, `meta`
+
+## Admin login
+
+Everyone can view. Only the admin can change data.
+
+Set these environment variables:
+
+- `ADMIN_PASSWORD` (required): the admin password. If it is missing the site is view-only for everyone.
+- `SESSION_SECRET` (optional): random text used to sign the login cookie. Defaults to the admin password.
+
+Log in at `/login`. The login lasts 7 days.
