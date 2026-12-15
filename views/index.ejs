@@ -10,7 +10,7 @@
   <h2>Members</h2>
   <div class="scroll">
   <table>
-    <thead><tr><th>Id</th><th>Name</th><th class="num">Balance ₹</th><th>Last updated</th><th class="num">Debits</th><th class="num">Credits</th><th>Remarks</th></tr></thead>
+    <thead><tr><th>Id</th><th>Name</th><th class="num">Balance ₹</th><th>Last updated</th><th class="num">Debits</th><th class="num">Credits</th><th>Remarks</th><th></th></tr></thead>
     <tbody>
     <% members.forEach(m => { %>
       <tr>
@@ -26,10 +26,18 @@
             <button class="ghost">Save</button>
           </form>
         </td>
+        <td>
+          <form method="post" action="/members/<%= m.id %>/delete" class="inline"
+                data-msg="<%= Math.abs(m.balance) > 0.005 ? 'Delete ' + m.name + ' even though they still have ' + fmtMoney(m.balance) + '? That money will no longer be tracked.' : 'Delete ' + m.name + '?' %>"
+                onsubmit="return confirm(this.dataset.msg)">
+            <% if (Math.abs(m.balance) > 0.005) { %><input type="hidden" name="force" value="1"><% } %>
+            <button class="ghost" style="color:var(--bad)"><%= Math.abs(m.balance) > 0.005 ? 'Delete anyway' : 'Delete' %></button>
+          </form>
+        </td>
       </tr>
     <% }) %>
     </tbody>
-    <tfoot><tr><td colspan="2">Total</td><td class="num"><%= fmtMoney(totals.balance) %></td><td></td><td class="num"><%= fmtMoney(totals.debits) %></td><td class="num"><%= fmtMoney(totals.credits) %></td><td></td></tr></tfoot>
+    <tfoot><tr><td colspan="2">Total</td><td class="num"><%= fmtMoney(totals.balance) %></td><td></td><td class="num"><%= fmtMoney(totals.debits) %></td><td class="num"><%= fmtMoney(totals.credits) %></td><td></td><td></td></tr></tfoot>
   </table>
   </div>
 </section>

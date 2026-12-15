@@ -1,7 +1,7 @@
 require('node:process');
 const path = require('path');
 const express = require('express');
-const { MongoClient } = require('mongodb');
+const { MongoClient, ObjectId } = require('mongodb');
 
 const PORT = process.env.PORT || 3000;
 const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017';
@@ -43,7 +43,7 @@ function splitEqually(total, n) {
 }
 
 // Apply a balance change and log it in history (the "mini bank" ledger).
-async function postTransaction({ memberId, type, kind, amount, date, remarks }) {
+async function postTransaction({ memberId, type, kind, amount, date, remarks, itemId }) {
   const signed = type === 'credit' ? amount : -amount;
   const res = await members.findOneAndUpdate(
     { id: memberId },
@@ -66,6 +66,7 @@ async function postTransaction({ memberId, type, kind, amount, date, remarks }) 
     amount,
     remarks: remarks || '',
     balanceAfter: r6(m.balance),
+    ...(itemId ? { itemId } : {}),
   });
 }
 
@@ -118,7 +119,8 @@ app.post('/members', async (req, res) => {
   const opening = parseFloat(req.body.opening || '0') || 0;
   if (!name) return back(res, '/', 'err', 'Name is required');
   const last = await members.find().sort({ id: -1 }).limit(1).toArray();
-  const id = last.length ? last[0].id + 1 : 1;
+  const seq = await meta.findOne({ _id: 'memberSeq' });
+  const id = Math.max(last.length ? last[0].id : 0, seq ? seq.max : 0) + 1;
   const date = todayIST();
   await members.insertOne({ id, name, balance: 0, lastUpdated: date, debits: 0, credits: 0, remarks: '' });
   if (opening > 0) await postTransaction({ memberId: id, type: 'credit', kind: 'deposit', amount: opening, date, remarks: 'Opening deposit' });
@@ -128,6 +130,20 @@ app.post('/members', async (req, res) => {
 app.post('/members/:id/remarks', async (req, res) => {
   await members.updateOne({ id: +req.params.id }, { $set: { remarks: (req.body.remarks || '').trim() } });
   back(res, '/', 'msg', 'Remarks saved');
+});
+
+// Delete a member. Past history stays; unpaid rows stop including them.
+app.post('/members/:id/delete', async (req, res) => {
+  const id = +req.params.id;
+  const m = await members.findOne({ id });
+  if (!m) return back(res, '/', 'err', 'Member not found');
+  if (Math.abs(m.balance) > 0.005 && req.body.force !== '1') {
+    return back(res, '/', 'err', `${m.name} still has ${fmtMoney(m.balance)}. Pay out in Settlement first, or use Delete anyway.`);
+  }
+  await members.deleteOne({ id });
+  await meta.updateOne({ _id: 'memberSeq' }, { $max: { max: id } }, { upsert: true });
+  await items.updateMany({ status: { $ne: 'Paid' } }, { $pull: { contributors: id } });
+  back(res, '/', 'msg', `${m.name} deleted`);
 });
 
 app.post('/bank/:action', async (req, res) => {
@@ -151,78 +167,103 @@ app.post('/period', async (req, res) => {
   back(res, '/', 'msg', 'Period updated');
 });
 
-// Item list (daily expenses)
+// Item list: every row is one entry. Several rows can share the same date,
+// and each row has its own item, total and contributors (its own split).
+const isIso = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '') && !isNaN(new Date(s + 'T00:00:00Z'));
+const daysBetween = (a, b) => Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 86400000);
+const oid = (s) => (ObjectId.isValid(s) ? new ObjectId(s) : null);
+const toOids = (v) => toList(v).map(oid).filter(Boolean);
+
+// Keep history rows in sync when a paid entry moves to another date
+async function moveHistory(row, newDate) {
+  await history.updateMany(
+    {
+      $or: [
+        { itemId: row._id, kind: 'expense' },
+        { itemId: { $exists: false }, date: row.date, kind: 'expense', remarks: row.item, memberId: { $in: row.contributors || [] } },
+      ],
+    },
+    { $set: { date: newDate } }
+  );
+}
+
 app.get('/items', async (req, res) => {
-  const [list, mem] = await Promise.all([items.find().sort({ date: 1 }).toArray(), members.find().sort({ id: 1 }).toArray()]);
+  const [list, mem] = await Promise.all([
+    items.find().sort({ date: 1, _id: 1 }).toArray(),
+    members.find().sort({ id: 1 }).toArray(),
+  ]);
   const paid = list.filter((i) => i.status === 'Paid');
+  const dayCount = new Set(list.map((i) => i.date)).size;
   res.render('items', {
     page: 'items', items: list, members: mem, today: todayIST(),
-    totalSpent: paid.reduce((s, i) => s + i.total, 0), paidDays: paid.length,
+    totalSpent: paid.reduce((s, i) => s + i.total, 0), paidCount: paid.length, dayCount,
     msg: req.query.msg, err: req.query.err,
   });
 });
 
-app.post('/items/:date/expense', async (req, res) => {
-  const date = req.params.date;
+// Fill in an entry: item, total and who splits it
+app.post('/items/:id/expense', async (req, res) => {
+  const _id = oid(req.params.id);
   const total = Math.round((parseFloat(req.body.total) || 0) * 100) / 100;
   const ids = toList(req.body.contributors).map(Number);
   const item = (req.body.item || '').trim();
-  const row = await items.findOne({ date });
-  if (!row) return back(res, '/items', 'err', 'Day not found');
+  const row = _id && (await items.findOne({ _id }));
+  if (!row) return back(res, '/items', 'err', 'Row not found');
   if (row.status === 'Paid') return back(res, '/items', 'err', 'Already paid. Undo it first to edit.');
   if (!(total > 0)) return back(res, '/items', 'err', 'Enter a total greater than 0');
   if (!ids.length) return back(res, '/items', 'err', 'Pick at least one contributor');
-  if (!item) return back(res, '/items', 'err', 'Enter the item(s) bought');
+  if (!item) return back(res, '/items', 'err', 'Enter the item bought');
 
+  const found = await members.find({ id: { $in: ids } }).toArray();
+  if (found.length !== new Set(ids).size) return back(res, '/items', 'err', 'A selected member no longer exists');
+  const nameOf = new Map(found.map((m) => [m.id, m.name]));
   const shares = splitEqually(total, ids.length);
   for (let i = 0; i < ids.length; i++) {
-    await postTransaction({ memberId: ids[i], type: 'debit', kind: 'expense', amount: shares[i], date, remarks: item });
+    await postTransaction({ memberId: ids[i], type: 'debit', kind: 'expense', amount: shares[i], date: row.date, remarks: item, itemId: _id });
   }
-  await items.updateOne({ date }, { $set: { total, each: total / ids.length, contri: ids.length, contributors: ids, shares, item, status: 'Paid' } });
-  back(res, '/items', 'msg', `${fmtDate(date)}: ${fmtMoney(total)} split between ${ids.length}`);
+  await items.updateOne({ _id }, { $set: { total, each: total / ids.length, contri: ids.length, contributors: ids, names: ids.map((i) => nameOf.get(i)), shares, item, status: 'Paid' } });
+  back(res, '/items', 'msg', `${fmtDate(row.date)}: ${item} ${fmtMoney(total)} split between ${ids.length}`);
 });
 
-app.post('/items/:date/undo', async (req, res) => {
-  const date = req.params.date;
-  const row = await items.findOne({ date });
+app.post('/items/:id/undo', async (req, res) => {
+  const _id = oid(req.params.id);
+  const row = _id && (await items.findOne({ _id }));
   if (!row || row.status !== 'Paid') return back(res, '/items', 'err', 'Nothing to undo');
   for (let i = 0; i < row.contributors.length; i++) {
+    if (!(await members.findOne({ id: row.contributors[i] }))) continue; // member was deleted
     await postTransaction({
       memberId: row.contributors[i], type: 'credit', kind: 'undo', amount: row.shares[i], date: todayIST(),
-      remarks: `Reversal: ${row.item} (${fmtDate(date)})`,
+      remarks: `Reversal: ${row.item} (${fmtDate(row.date)})`, itemId: _id,
     });
-    // credits are for deposits only; undo should lower debits instead
+    // an undo lowers debits instead of counting as a deposit
     await members.updateOne({ id: row.contributors[i] }, { $inc: { credits: -row.shares[i], debits: -row.shares[i] } });
   }
-  await items.updateOne({ date }, { $set: { total: 0, each: 0, shares: [], item: '', status: 'Not Yet' } });
-  back(res, '/items', 'msg', `${fmtDate(date)} reverted`);
+  await items.updateOne({ _id }, { $set: { total: 0, each: 0, shares: [], item: '', status: 'Not Yet' } });
+  back(res, '/items', 'msg', `${fmtDate(row.date)}: ${row.item} reverted`);
 });
 
-// Change the date of a day row (keeps history in sync for paid days)
-app.post('/items/:date/date', async (req, res) => {
-  const oldDate = req.params.date;
+// Change the date of one entry
+app.post('/items/:id/date', async (req, res) => {
+  const _id = oid(req.params.id);
   const newDate = (req.body.date || '').trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate) || isNaN(new Date(newDate + 'T00:00:00Z'))) {
-    return back(res, '/items', 'err', 'Pick a valid date');
-  }
-  if (newDate === oldDate) return res.redirect('/items');
-  const row = await items.findOne({ date: oldDate });
-  if (!row) return back(res, '/items', 'err', 'Day not found');
-  if (await items.findOne({ date: newDate })) {
-    return back(res, '/items', 'err', `${fmtDate(newDate)} already exists in the list`);
-  }
-  await items.updateOne({ date: oldDate }, { $set: { date: newDate } });
-  if (row.status === 'Paid') {
-    await history.updateMany(
-      { date: oldDate, kind: 'expense', remarks: row.item, memberId: { $in: row.contributors } },
-      { $set: { date: newDate } }
-    );
-  }
+  if (!isIso(newDate)) return back(res, '/items', 'err', 'Pick a valid date');
+  const row = _id && (await items.findOne({ _id }));
+  if (!row) return back(res, '/items', 'err', 'Row not found');
+  if (row.date === newDate) return res.redirect('/items');
+  await items.updateOne({ _id }, { $set: { date: newDate } });
+  if (row.status === 'Paid') await moveHistory(row, newDate);
   back(res, '/items', 'msg', `Date changed to ${fmtDate(newDate)}`);
 });
 
-const isIso = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '') && !isNaN(new Date(s + 'T00:00:00Z'));
-const daysBetween = (a, b) => Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 86400000);
+// Add another entry on the same date as this row
+app.post('/items/:id/another', async (req, res) => {
+  const _id = oid(req.params.id);
+  const row = _id && (await items.findOne({ _id }));
+  if (!row) return back(res, '/items', 'err', 'Row not found');
+  const defaults = (await members.find({ id: { $ne: 1 } }).sort({ id: 1 }).toArray()).map((m) => m.id);
+  await items.insertOne({ date: row.date, total: 0, each: 0, contri: defaults.length, contributors: defaults, shares: [], item: '', status: 'Not Yet' });
+  back(res, '/items', 'msg', `Added another row on ${fmtDate(row.date)}`);
+});
 
 // Excel-style fill: add many dates at once (start, then end date or count, with a step)
 app.post('/items/fill', async (req, res) => {
@@ -250,53 +291,27 @@ app.post('/items/fill', async (req, res) => {
   back(res, '/items', 'msg', `Added ${rows.length} date(s)` + (count - rows.length ? `, skipped ${count - rows.length} that already existed` : ''));
 });
 
-// Shift selected dates by +/- N days (all dates if none selected)
+// Shift ticked rows by +/- N days (every row if none ticked)
 app.post('/items/shift', async (req, res) => {
   const n = parseInt(req.body.days);
   if (!n) return back(res, '/items', 'err', 'Enter days to shift, e.g. 1 or -1');
-  let selected = toList(req.body.dates).filter(isIso);
-  const all = await items.find().sort({ date: 1 }).toArray();
-  const taken = new Set(all.map((r) => r.date));
-  if (!selected.length) selected = all.map((r) => r.date);
-  selected.sort();
-  if (n > 0) selected.reverse(); // move the far end first so nothing collides
-  let moved = 0, skipped = 0;
-  for (const oldDate of selected) {
-    const newDate = addDays(oldDate, n);
-    if (taken.has(newDate)) { skipped++; continue; }
-    const row = all.find((r) => r.date === oldDate);
-    if (!row) continue;
-    await items.updateOne({ date: oldDate }, { $set: { date: newDate } });
-    if (row.status === 'Paid') {
-      await history.updateMany(
-        { date: oldDate, kind: 'expense', remarks: row.item, memberId: { $in: row.contributors } },
-        { $set: { date: newDate } }
-      );
-    }
-    taken.delete(oldDate); taken.add(newDate); moved++;
+  const picked = toOids(req.body.rows);
+  const rows = await items.find(picked.length ? { _id: { $in: picked } } : {}).toArray();
+  for (const row of rows) {
+    const newDate = addDays(row.date, n);
+    await items.updateOne({ _id: row._id }, { $set: { date: newDate } });
+    if (row.status === 'Paid') await moveHistory(row, newDate);
   }
-  back(res, '/items', 'msg', `Shifted ${moved} date(s) by ${n} day(s)` + (skipped ? `, ${skipped} skipped (target date already exists)` : ''));
+  back(res, '/items', 'msg', `Shifted ${rows.length} row(s) by ${n} day(s)`);
 });
 
-// Delete selected unpaid dates
+// Delete ticked rows (paid ones are kept)
 app.post('/items/delete', async (req, res) => {
-  const dates = toList(req.body.dates).filter(isIso);
-  if (!dates.length) return back(res, '/items', 'err', 'Tick the dates to delete first');
-  const r = await items.deleteMany({ date: { $in: dates }, status: { $ne: 'Paid' } });
-  const kept = dates.length - r.deletedCount;
-  back(res, '/items', 'msg', `Deleted ${r.deletedCount} date(s)` + (kept ? `, ${kept} paid date(s) kept (undo them first)` : ''));
-});
-
-app.post('/items/extend', async (req, res) => {
-  const n = Math.min(Math.max(parseInt(req.body.days) || 7, 1), 60);
-  const last = await items.find().sort({ date: -1 }).limit(1).toArray();
-  const start = last.length ? addDays(last[0].date, 1) : todayIST();
-  const defaults = (await members.find({ id: { $ne: 1 } }).sort({ id: 1 }).toArray()).map((m) => m.id);
-  const rows = Array.from({ length: n }, (_, i) => ({
-    date: addDays(start, i), total: 0, each: 0, contri: defaults.length, contributors: defaults, shares: [], item: '', status: 'Not Yet',
-  }));
-  await items.insertMany(rows);
-  back(res, '/items', 'msg', `Added ${n} days`);
+  const picked = toOids(req.body.rows);
+  if (!picked.length) return back(res, '/items', 'err', 'Tick the rows to delete first');
+  const r = await items.deleteMany({ _id: { $in: picked }, status: { $ne: 'Paid' } });
+  const kept = picked.length - r.deletedCount;
+  back(res, '/items', 'msg', `Deleted ${r.deletedCount} row(s)` + (kept ? `, ${kept} paid row(s) kept (undo them first)` : ''));
 });
 
 // History
@@ -337,7 +352,9 @@ app.post('/settlement/:id', async (req, res) => {
   items = db.collection('items');
   history = db.collection('history');
   meta = db.collection('meta');
-  await items.createIndex({ date: 1 }, { unique: true });
+  // several entries may share one date, so the date index must not be unique
+  try { await items.dropIndex('date_1'); } catch (e) { /* not there */ }
+  await items.createIndex({ date: 1 });
   await members.createIndex({ id: 1 }, { unique: true });
   await seed();
   app.listen(PORT, () => console.log(`Room expenses running on http://localhost:${PORT}`));
