@@ -15,7 +15,7 @@
     <% members.forEach(m => { %>
       <tr>
         <td><%= m.id %></td>
-        <td><strong><%= m.name %></strong></td>
+        <td><span class="who"><span class="av c<%= m.id % 4 %>"><%= (m.name || "?").charAt(0).toUpperCase() %></span><strong><%= m.name %></strong></span></td>
         <td class="num <%= m.balance < 0 ? 'neg' : '' %>"><%= fmtMoney(m.balance) %></td>
         <td><%= fmtDate(m.lastUpdated) %></td>
         <td class="num"><%= fmtMoney(m.debits) %></td>

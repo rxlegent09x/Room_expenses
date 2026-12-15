@@ -4,18 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><%= title %> · Room Expenses</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header class="top">
-  <h1>🏠 Room Expenses</h1>
+<header class="top"><div class="wrap">
+  <div class="brand">
+    <div class="logo">🏠</div>
+    <div><h1>Room Expenses</h1><p>Split costs · Mini bank · Settle up</p></div>
+  </div>
   <nav>
-    <a href="/" class="<%= page === 'balance' ? 'on' : '' %>">Balance</a>
-    <a href="/items" class="<%= page === 'items' ? 'on' : '' %>">Item List</a>
-    <a href="/history" class="<%= page === 'history' ? 'on' : '' %>">History</a>
-    <a href="/settlement" class="<%= page === 'settlement' ? 'on' : '' %>">Settlement</a>
+    <a href="/" class="<%= page === 'balance' ? 'on' : '' %>">💰 Balance</a>
+    <a href="/items" class="<%= page === 'items' ? 'on' : '' %>">🧾 Item List</a>
+    <a href="/history" class="<%= page === 'history' ? 'on' : '' %>">📜 History</a>
+    <a href="/settlement" class="<%= page === 'settlement' ? 'on' : '' %>">🤝 Settlement</a>
   </nav>
-</header>
+</div></header>
 <main>
 <% if (typeof msg !== 'undefined' && msg) { %><div class="flash ok"><%= msg %></div><% } %>
 <% if (typeof err !== 'undefined' && err) { %><div class="flash bad"><%= err %></div><% } %>
