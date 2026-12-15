@@ -53,3 +53,9 @@ fieldset { border: 1px solid var(--line); border-radius: 8px; padding: .4rem .6r
 legend { font-size: .8rem; color: var(--muted); }
 .chk { display: flex !important; gap: .4rem; align-items: center; color: var(--text) !important; font-size: .95rem !important; }
 .chk input { width: auto; }
+td.date input[type=date] { min-width: 9.5rem; padding: .3rem .4rem; }
+.bulkbar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: 1rem; }
+.bulkbar input { width: 5rem; } .bulkbar small { color: var(--muted); }
+.fill { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .6rem; align-items: end; }
+.fill label { display: grid; gap: .2rem; font-size: .8rem; color: var(--muted); }
+input[type=checkbox] { width: auto; }

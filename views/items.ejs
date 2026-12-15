@@ -10,11 +10,18 @@
   <h2>Daily items</h2>
   <div class="scroll">
   <table class="items">
-    <thead><tr><th>Date</th><th class="num">Total</th><th class="num">Each</th><th>Contri</th><th>Items</th><th>Status</th></tr></thead>
+    <thead><tr><th><input type="checkbox" id="all" title="Select all" onclick="document.querySelectorAll('.pick').forEach(c=>c.checked=this.checked)"></th><th>Date</th><th class="num">Total</th><th class="num">Each</th><th>Contri</th><th>Items</th><th>Status</th></tr></thead>
     <tbody>
     <% items.forEach(i => { %>
       <tr class="<%= i.date === today ? 'today' : '' %> <%= i.status === 'Paid' ? 'paid' : '' %>">
-        <td class="date"><%= fmtDate(i.date) %><% if (i.date === today) { %> <em>today</em><% } %></td>
+        <td><input type="checkbox" class="pick" form="bulk" name="dates" value="<%= i.date %>"></td>
+        <td class="date">
+          <form method="post" action="/items/<%= i.date %>/date" class="inline">
+            <input type="date" name="date" value="<%= i.date %>" required onchange="this.form.submit()">
+            <noscript><button class="ghost">Save</button></noscript>
+          </form>
+          <% if (i.date === today) { %><em>today</em><% } %>
+        </td>
         <td class="num"><%= i.total ? fmtMoney(i.total) : '–' %></td>
         <td class="num"><%= i.each ? fmtMoney(i.each) : '–' %></td>
         <td><%= i.contri %></td>
@@ -46,10 +53,23 @@
   </table>
   </div>
 
-  <form method="post" action="/items/extend" class="row mt">
-    <input type="number" name="days" value="7" min="1" max="60" style="width:5rem">
-    <button class="ghost">Add more days</button>
+  <form id="bulk" method="post" class="bulkbar">
+    <strong>Selected dates:</strong>
+    <input type="number" name="days" value="1" style="width:5rem" title="Days to shift (negative = earlier)">
+    <button formaction="/items/shift" class="ghost">Shift by days</button>
+    <button formaction="/items/delete" class="ghost" onclick="return confirm('Delete the ticked dates? (Paid ones are kept)')">Delete</button>
+    <small>Nothing ticked + Shift = moves every date.</small>
   </form>
+
+  <h2 class="mt">Add many dates (fill series)</h2>
+  <form method="post" action="/items/fill" class="fill">
+    <label>Start <input type="date" name="start" value="<%= items.length ? items[items.length-1].date : today %>" required></label>
+    <label>End date <input type="date" name="end"></label>
+    <label>or Count <input type="number" name="count" min="1" max="366" value="30"></label>
+    <label>Step (days) <input type="number" name="step" min="1" max="365" value="1"></label>
+    <button class="good">Add dates</button>
+  </form>
+  <p class="hint">If End date is filled it is used; otherwise Count. Dates that already exist are skipped.</p>
 </section>
 
 <%- include('partials/footer') %>

@@ -198,6 +198,95 @@ app.post('/items/:date/undo', async (req, res) => {
   back(res, '/items', 'msg', `${fmtDate(date)} reverted`);
 });
 
+// Change the date of a day row (keeps history in sync for paid days)
+app.post('/items/:date/date', async (req, res) => {
+  const oldDate = req.params.date;
+  const newDate = (req.body.date || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate) || isNaN(new Date(newDate + 'T00:00:00Z'))) {
+    return back(res, '/items', 'err', 'Pick a valid date');
+  }
+  if (newDate === oldDate) return res.redirect('/items');
+  const row = await items.findOne({ date: oldDate });
+  if (!row) return back(res, '/items', 'err', 'Day not found');
+  if (await items.findOne({ date: newDate })) {
+    return back(res, '/items', 'err', `${fmtDate(newDate)} already exists in the list`);
+  }
+  await items.updateOne({ date: oldDate }, { $set: { date: newDate } });
+  if (row.status === 'Paid') {
+    await history.updateMany(
+      { date: oldDate, kind: 'expense', remarks: row.item, memberId: { $in: row.contributors } },
+      { $set: { date: newDate } }
+    );
+  }
+  back(res, '/items', 'msg', `Date changed to ${fmtDate(newDate)}`);
+});
+
+const isIso = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '') && !isNaN(new Date(s + 'T00:00:00Z'));
+const daysBetween = (a, b) => Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 86400000);
+
+// Excel-style fill: add many dates at once (start, then end date or count, with a step)
+app.post('/items/fill', async (req, res) => {
+  const start = (req.body.start || '').trim();
+  const step = Math.min(Math.max(parseInt(req.body.step) || 1, 1), 365);
+  if (!isIso(start)) return back(res, '/items', 'err', 'Pick a valid start date');
+  let count;
+  if (isIso((req.body.end || '').trim())) {
+    count = Math.floor(daysBetween(start, req.body.end.trim()) / step) + 1;
+  } else {
+    count = parseInt(req.body.count) || 0;
+  }
+  if (count < 1) return back(res, '/items', 'err', 'End date must be on/after the start date (or give a count)');
+  if (count > 366) return back(res, '/items', 'err', 'Max 366 dates at a time');
+
+  const existing = new Set((await items.find({}, { projection: { date: 1 } }).toArray()).map((r) => r.date));
+  const defaults = (await members.find({ id: { $ne: 1 } }).sort({ id: 1 }).toArray()).map((m) => m.id);
+  const rows = [];
+  for (let i = 0; i < count; i++) {
+    const date = addDays(start, i * step);
+    if (existing.has(date)) continue;
+    rows.push({ date, total: 0, each: 0, contri: defaults.length, contributors: defaults, shares: [], item: '', status: 'Not Yet' });
+  }
+  if (rows.length) await items.insertMany(rows);
+  back(res, '/items', 'msg', `Added ${rows.length} date(s)` + (count - rows.length ? `, skipped ${count - rows.length} that already existed` : ''));
+});
+
+// Shift selected dates by +/- N days (all dates if none selected)
+app.post('/items/shift', async (req, res) => {
+  const n = parseInt(req.body.days);
+  if (!n) return back(res, '/items', 'err', 'Enter days to shift, e.g. 1 or -1');
+  let selected = toList(req.body.dates).filter(isIso);
+  const all = await items.find().sort({ date: 1 }).toArray();
+  const taken = new Set(all.map((r) => r.date));
+  if (!selected.length) selected = all.map((r) => r.date);
+  selected.sort();
+  if (n > 0) selected.reverse(); // move the far end first so nothing collides
+  let moved = 0, skipped = 0;
+  for (const oldDate of selected) {
+    const newDate = addDays(oldDate, n);
+    if (taken.has(newDate)) { skipped++; continue; }
+    const row = all.find((r) => r.date === oldDate);
+    if (!row) continue;
+    await items.updateOne({ date: oldDate }, { $set: { date: newDate } });
+    if (row.status === 'Paid') {
+      await history.updateMany(
+        { date: oldDate, kind: 'expense', remarks: row.item, memberId: { $in: row.contributors } },
+        { $set: { date: newDate } }
+      );
+    }
+    taken.delete(oldDate); taken.add(newDate); moved++;
+  }
+  back(res, '/items', 'msg', `Shifted ${moved} date(s) by ${n} day(s)` + (skipped ? `, ${skipped} skipped (target date already exists)` : ''));
+});
+
+// Delete selected unpaid dates
+app.post('/items/delete', async (req, res) => {
+  const dates = toList(req.body.dates).filter(isIso);
+  if (!dates.length) return back(res, '/items', 'err', 'Tick the dates to delete first');
+  const r = await items.deleteMany({ date: { $in: dates }, status: { $ne: 'Paid' } });
+  const kept = dates.length - r.deletedCount;
+  back(res, '/items', 'msg', `Deleted ${r.deletedCount} date(s)` + (kept ? `, ${kept} paid date(s) kept (undo them first)` : ''));
+});
+
 app.post('/items/extend', async (req, res) => {
   const n = Math.min(Math.max(parseInt(req.body.days) || 7, 1), 60);
   const last = await items.find().sort({ date: -1 }).limit(1).toArray();
